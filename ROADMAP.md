@@ -5,8 +5,8 @@ A fast, quiet download manager for Windows, built in Rust.
 ## Milestones
 
 ### 0.1 Single-file download
-- [ ] `fetch <url>` streams a file to disk and shows progress
-- [ ] Bad URLs and HTTP errors show clear messages
+- [x] `fetch <url>` streams a file to disk and shows progress
+- [x] Bad URLs and HTTP errors show clear messages
 
 ### 0.2 Segmented downloading
 - [ ] Split files using HTTP Range requests
