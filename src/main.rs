@@ -52,7 +52,19 @@ async fn main() -> Result<()> {
     // Segmented download, if the server supports it
     if let Some(size) = size {
         let part = format!("{name}.part");
-                let resuming = tokio::fs::metadata(&part).await.map(|m| m.len() == size).unwrap_or(false);
+                        let version = probe
+            .headers()
+            .get("etag")
+            .or_else(|| probe.headers().get("last-modified"))
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        let tag = format!("{part}.tag");
+        let same_version = !version.is_empty()
+            && tokio::fs::read_to_string(&tag).await.map(|t| t == version).unwrap_or(false);
+
+        let resuming = same_version
+            && tokio::fs::metadata(&part).await.map(|m| m.len() == size).unwrap_or(false);
         if resuming {
             println!("Resuming");
         } else {
@@ -60,6 +72,7 @@ async fn main() -> Result<()> {
                 let _ = tokio::fs::remove_file(format!("{part}.{start}")).await;
             }
             tokio::fs::File::create(&part).await?.set_len(size).await?;
+            tokio::fs::write(&tag, &version).await?;
         }
 
         let mut tasks = tokio::task::JoinSet::new();
@@ -76,6 +89,8 @@ async fn main() -> Result<()> {
         for (start, _) in split_ranges(size, 8) {
             let _ = tokio::fs::remove_file(format!("{part}.{start}")).await;
         }
+
+        let _ = tokio::fs::remove_file(&tag).await;
 
         tokio::fs::rename(&part, &name).await?;
         println!("Saved {name}");
