@@ -9,16 +9,16 @@ A fast, quiet download manager for Windows, built in Rust.
 - [x] Bad URLs and HTTP errors show clear messages
 
 ### 0.2 Segmented downloading
-- [ ] Split files using HTTP Range requests
+- [x] Split files using HTTP Range requests
 - [ ] Fall back to one connection when ranges aren't supported
 
 ### 0.3 Pause, resume and recovery
-- [ ] Pause and resume a download
+- [x] Pause and resume a download
 - [ ] Recover after a crash with a matching checksum
 
 ### 0.4 Desktop window
 - [ ] Tauri app with a URL box, download list and progress
-- [ ] CLI and app share the same engine
+- [x] CLI and app share the same engine
 
 ### 0.5 Queue, history and settings
 - [ ] Downloads survive restarts (SQLite)
