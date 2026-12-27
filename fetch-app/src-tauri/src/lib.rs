@@ -3,7 +3,7 @@ use std::time::Duration;
 use tauri::{Emitter, Manager};
 
 #[tauri::command]
-async fn download_file(app: tauri::AppHandle, url: String) -> Result<String, String> {
+async fn download_file(app: tauri::AppHandle, id: u32, url: String) -> Result<String, String> {
     let dir = app.path().download_dir().map_err(|e| e.to_string())?;
     let progress = Arc::new(fetch_dm::Progress::default());
     let stop = Arc::new(AtomicBool::new(false));
@@ -11,7 +11,7 @@ async fn download_file(app: tauri::AppHandle, url: String) -> Result<String, Str
     let (p, s, window) = (progress.clone(), stop.clone(), app.clone());
     std::thread::spawn(move || {
         while !s.load(Relaxed) {
-            let _ = window.emit("progress", (p.done.load(Relaxed), p.total.load(Relaxed)));
+            let _ = window.emit("progress", (id, p.done.load(Relaxed), p.total.load(Relaxed)));
             std::thread::sleep(Duration::from_millis(200));
         }
     });

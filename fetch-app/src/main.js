@@ -1,27 +1,52 @@
 const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
 
 const input = document.querySelector("#url");
 const button = document.querySelector("#go");
-const status = document.querySelector("#status");
+const list = document.querySelector("#list");
 
-button.addEventListener("click", async () => {
-  button.disabled = true;
-  status.textContent = "Downloading…";
-  try {
-    const saved = await invoke("download_file", { url: input.value.trim() });
-    bar.value = 100;
-    status.textContent = `Saved to ${saved}`;
-  } catch (error) {
-    status.textContent = `Error: ${error}`;
-  }
-  button.disabled = false;
+const rows = new Map(); // id -> the parts of one row
+const active = new Set(); // links downloading right now
+let nextId = 0;
+
+function addRow(id, url) {
+  const li = document.createElement("li");
+  const name = document.createElement("strong");
+  const bar = document.createElement("progress");
+  const status = document.createElement("div");
+  name.textContent = url.split("/").pop() || url;
+  bar.max = 100;
+  bar.value = 0;
+  bar.style.width = "100%";
+  status.textContent = "Starting…";
+  li.append(name, bar, status);
+  list.prepend(li);
+  rows.set(id, { bar, status });
+}
+
+listen("progress", ({ payload: [id, done, total] }) => {
+  const row = rows.get(id);
+  if (!row || !total) return;
+  row.bar.value = (done / total) * 100;
+  row.status.textContent = `${(done / 1e6).toFixed(1)} of ${(total / 1e6).toFixed(1)} MB`;
 });
 
+button.addEventListener("click", async () => {
+  const url = input.value.trim();
+  if (!url || active.has(url)) return;
+  const id = nextId++;
+  active.add(url);
+  addRow(id, url);
+  input.value = "";
 
-const bar = document.querySelector("#bar");
-
-window.__TAURI__.event.listen("progress", ({ payload: [done, total] }) => {
-  if (!total) return;
-  bar.value = (done / total) * 100;
-  status.textContent = `${(done / 1e6).toFixed(1)} of ${(total / 1e6).toFixed(1)} MB`;
+  const row = rows.get(id);
+  try {
+    const saved = await invoke("download_file", { id, url });
+    row.bar.value = 100;
+    row.status.textContent = `Saved to ${saved}`;
+  } catch (error) {
+    row.status.textContent = `Error: ${error}`;
+  }
+  rows.delete(id); // ignore late progress events
+  active.delete(url);
 });
