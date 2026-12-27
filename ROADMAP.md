@@ -10,19 +10,19 @@ A fast, quiet download manager for Windows, built in Rust.
 
 ### 0.2 Segmented downloading
 - [x] Split files using HTTP Range requests
-- [ ] Fall back to one connection when ranges aren't supported
+- [x] Fall back to one connection when ranges aren't supported
 
 ### 0.3 Pause, resume and recovery
 - [x] Pause and resume a download
-- [ ] Recover after a crash with a matching checksum
+- [x] Recover after a crash with a matching checksum
 
 ### 0.4 Desktop window
-- [ ] Tauri app with a URL box, download list and progress
+- [x] Tauri app with a URL box, download list and progress
 - [x] CLI and app share the same engine
 
 ### 0.5 Queue, history and settings
-- [ ] Downloads survive restarts (SQLite)
-- [ ] Choose the download folder and connection count
+- [x] Downloads survive restarts (SQLite)
+- [x] Choose the download folder and connection count
 
 ### 0.6 Installer and updates
 - [ ] Windows installer published on GitHub Releases
