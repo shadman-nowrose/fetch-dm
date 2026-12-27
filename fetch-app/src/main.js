@@ -1,18 +1,17 @@
 const { invoke } = window.__TAURI__.core;
 
-let greetInputEl;
-let greetMsgEl;
+const input = document.querySelector("#url");
+const button = document.querySelector("#go");
+const status = document.querySelector("#status");
 
-async function greet() {
-  // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-  greetMsgEl.textContent = await invoke("greet", { name: greetInputEl.value });
-}
-
-window.addEventListener("DOMContentLoaded", () => {
-  greetInputEl = document.querySelector("#greet-input");
-  greetMsgEl = document.querySelector("#greet-msg");
-  document.querySelector("#greet-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    greet();
-  });
+button.addEventListener("click", async () => {
+  button.disabled = true;
+  status.textContent = "Downloading…";
+  try {
+    const saved = await invoke("download_file", { url: input.value.trim() });
+    status.textContent = `Saved to ${saved}`;
+  } catch (error) {
+    status.textContent = `Error: ${error}`;
+  }
+  button.disabled = false;
 });
