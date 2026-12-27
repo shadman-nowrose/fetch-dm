@@ -20,6 +20,7 @@
     }
   },
   "bundle": {
+    "createUpdaterArtifacts": true,
     "active": true,
     "targets": "all",
     "icon": [
@@ -29,5 +30,13 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDkyOTgzMkREOUY5RUMyQjIKUldTeXdwNmYzVEtZa2xCaTlBQ3AyRkZLSGVmeVY0SkJOdzhwcHgyTDhGSHZhWWFNODR5TEZiU0oK",
+      "endpoints": [
+        "https://github.com/shadman-nowrose/fetch-dm/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

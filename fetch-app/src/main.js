@@ -156,3 +156,22 @@ folder.addEventListener("click", async () => {
   folder.textContent = picked;
 });
 connections.addEventListener("change", () => localStorage.setItem("connections", connections.value));
+
+const updateButton = document.querySelector("#update");
+updateButton.addEventListener("click", async () => {
+  updateButton.disabled = true;
+  updateButton.textContent = "Checking…";
+  try {
+    const update = await window.__TAURI__.updater.check();
+    if (!update) {
+      updateButton.textContent = "You're up to date";
+    } else {
+      updateButton.textContent = `Installing ${update.version}…`;
+      await update.downloadAndInstall(); // Windows closes the app to install
+    }
+  } catch (error) {
+    updateButton.textContent = "Update check failed";
+    console.error(error);
+  }
+  updateButton.disabled = false;
+});
