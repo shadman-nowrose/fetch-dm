@@ -7,11 +7,18 @@
     <script type="module" src="main.js" defer></script>
   </head>
   <body>
-    <main class="container">
+    <nav>
       <h1>Fetch</h1>
-      <input id="url" placeholder="Paste a download link" />
-      <button id="go">Download</button>
-      <ul id="list" style="list-style: none; padding: 0; text-align: left"></ul>
+      <button class="filter selected" data-filter="all">All downloads</button>
+      <button class="filter" data-filter="active">Active</button>
+      <button class="filter" data-filter="done">Completed</button>
+    </nav>
+    <main>
+      <div class="top">
+        <input id="url" placeholder="Paste a download link" />
+        <button id="go">Download</button>
+      </div>
+      <ul id="list" data-filter="all"></ul>
     </main>
   </body>
 </html>

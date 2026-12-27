@@ -16,12 +16,12 @@ function addRow(id, url) {
   const status = document.createElement("div");
   name.textContent = url.split("/").pop() || url;
   bar.max = 100;
-  bar.value = 0;
-  bar.style.width = "100%";
+  bar.value = 0;  
   status.textContent = "Starting…";
+  li.dataset.state = "active";
   li.append(name, bar, status);
   list.prepend(li);
-  rows.set(id, { bar, status });
+  rows.set(id, { li, bar, status });
 }
 
 listen("progress", ({ payload: [id, done, total] }) => {
@@ -44,9 +44,24 @@ button.addEventListener("click", async () => {
     const saved = await invoke("download_file", { id, url });
     row.bar.value = 100;
     row.status.textContent = `Saved to ${saved}`;
+    row.li.dataset.state = "done";
   } catch (error) {
     row.status.textContent = `Error: ${error}`;
+    row.li.dataset.state = "error";
   }
   rows.delete(id); // ignore late progress events
   active.delete(url);
+});
+
+
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") button.click();
+});
+
+document.querySelectorAll(".filter").forEach((f) => {
+  f.addEventListener("click", () => {
+    document.querySelector(".filter.selected").classList.remove("selected");
+    f.classList.add("selected");
+    list.dataset.filter = f.dataset.filter;
+  });
 });
