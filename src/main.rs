@@ -1,7 +1,8 @@
 use anyhow::{bail, Context, Result};
 use std::io::Write;
 use std::path::Path;
-use tokio::io::AsyncWriteExt;
+use std::io::SeekFrom;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -29,10 +30,6 @@ async fn main() -> Result<()> {
         None
     };
 
-    match size {
-        Some(n) => println!("Pieces: {:?}", split_ranges(n, 8)),
-        None => println!("Using a single connection"),
-    }
 
     // 3. Pick a safe file name from the end of the URL
     let name: String = response
@@ -47,6 +44,30 @@ async fn main() -> Result<()> {
 
     if Path::new(&name).exists() {
         bail!("{name} already exists");
+    }
+
+    
+    // Segmented download, if the server supports it
+    if let Some(size) = size {
+        let part = format!("{name}.part");
+        // Create the file at full size so each piece has its spot
+        tokio::fs::File::create(&part).await?.set_len(size).await?;
+
+        let mut tasks = tokio::task::JoinSet::new();
+        for (start, end) in split_ranges(size, 8) {
+            tasks.spawn(download_piece(url.clone(), part.clone(), start, end));
+        }
+
+        let mut finished = 0;
+        while let Some(result) = tasks.join_next().await {
+            result??; // stop if a task crashed or a piece failed
+            finished += 1;
+            println!("Finished {finished} pieces");
+        }
+
+        tokio::fs::rename(&part, &name).await?;
+        println!("Saved {name}");
+        return Ok(());
     }
 
     // 4. Write to a .part file until the download finishes
@@ -89,4 +110,34 @@ fn split_ranges(size: u64, parts: u64) -> Vec<(u64, u64)> {
             (start, end)
         })
         .collect()
+}
+
+
+async fn download_piece(url: String, path: String, start: u64, end: u64) -> Result<()> {
+    let mut response = reqwest::Client::new()
+        .get(&url)
+        .header("Range", format!("bytes={start}-{end}"))
+        .send()
+        .await?
+        .error_for_status()?;
+
+    if response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        bail!("Server ignored the range request");
+    }
+
+    // Open the existing file and jump to this piece's spot
+    let mut file = tokio::fs::OpenOptions::new().write(true).open(&path).await?;
+    file.seek(SeekFrom::Start(start)).await?;
+
+    let mut received: u64 = 0;
+    while let Some(chunk) = response.chunk().await? {
+        file.write_all(&chunk).await?;
+        received += chunk.len() as u64;
+    }
+    file.flush().await?;
+
+    if received != end - start + 1 {
+        bail!("Piece is incomplete");
+    }
+    Ok(())
 }
