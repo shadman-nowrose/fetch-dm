@@ -5,8 +5,8 @@ const input = document.querySelector("#url");
 const button = document.querySelector("#go");
 const list = document.querySelector("#list");
 
-const rows = new Map(); // id -> the parts of one row
-const active = new Set(); // links downloading right now
+const rows = new Map();
+const active = new Set();
 let nextId = 0;
 
 function addRow(id, url) {
@@ -14,43 +14,73 @@ function addRow(id, url) {
   const name = document.createElement("strong");
   const bar = document.createElement("progress");
   const status = document.createElement("div");
+  const actions = document.createElement("span");
+  const pause = document.createElement("button");
+  const cancel = document.createElement("button");
   name.textContent = url.split("/").pop() || url;
   bar.max = 100;
-  bar.value = 0;  
-  status.textContent = "Starting…";
-  li.dataset.state = "active";
-  li.append(name, bar, status);
+  bar.value = 0;
+  pause.textContent = "Pause";
+  cancel.textContent = "Cancel";
+  actions.className = "actions";
+  actions.append(pause, cancel);
+  li.append(name, bar, status, actions);
   list.prepend(li);
-  rows.set(id, { li, bar, status });
+  const row = { id, url, li, bar, status, pause, actions, cancelled: false };
+  rows.set(id, row);
+
+  pause.addEventListener("click", () => {
+    if (li.dataset.state === "active") invoke("stop_download", { id });
+    else start(row);
+  });
+  cancel.addEventListener("click", () => {
+    row.cancelled = true;
+    if (li.dataset.state === "active") invoke("stop_download", { id });
+    else remove(row);
+  });
+  return row;
+}
+
+async function remove(row) {
+  await invoke("discard_download", { id: row.id });
+  row.li.remove();
+  rows.delete(row.id);
+  active.delete(row.url);
+}
+
+async function start(row) {
+  row.li.dataset.state = "active";
+  row.pause.textContent = "Pause";
+  row.status.textContent = "Starting…";
+  try {
+    const saved = await invoke("download_file", { id: row.id, url: row.url });
+    row.li.dataset.state = "done";
+    row.bar.value = 100;
+    row.status.textContent = `Saved to ${saved}`;
+    row.actions.remove();
+    active.delete(row.url);
+  } catch (error) {
+    if (row.cancelled) return remove(row);
+    const paused = error === "stopped";
+    row.li.dataset.state = paused ? "paused" : "error";
+    row.status.textContent = paused ? "Paused" : `Error: ${error}`;
+    row.pause.textContent = paused ? "Resume" : "Retry";
+  }
 }
 
 listen("progress", ({ payload: [id, done, total] }) => {
   const row = rows.get(id);
-  if (!row || !total) return;
+  if (!row || !total || row.li.dataset.state !== "active") return;
   row.bar.value = (done / total) * 100;
   row.status.textContent = `${(done / 1e6).toFixed(1)} of ${(total / 1e6).toFixed(1)} MB`;
 });
 
-button.addEventListener("click", async () => {
+button.addEventListener("click", () => {
   const url = input.value.trim();
   if (!url || active.has(url)) return;
-  const id = nextId++;
   active.add(url);
-  addRow(id, url);
   input.value = "";
-
-  const row = rows.get(id);
-  try {
-    const saved = await invoke("download_file", { id, url });
-    row.bar.value = 100;
-    row.status.textContent = `Saved to ${saved}`;
-    row.li.dataset.state = "done";
-  } catch (error) {
-    row.status.textContent = `Error: ${error}`;
-    row.li.dataset.state = "error";
-  }
-  rows.delete(id); // ignore late progress events
-  active.delete(url);
+  start(addRow(nextId++, url));
 });
 
 

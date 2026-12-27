@@ -53,3 +53,6 @@ dialog form { display: flex; flex-direction: column; gap: 16px; }
 label { display: flex; justify-content: space-between; align-items: center; }
 select { padding: 8px; background: var(--side); }
 dialog .item { align-self: flex-end; background: var(--hover); }
+.actions { display: flex; gap: 8px; }
+.actions button { padding: 6px 14px; background: var(--hover); }
+li[data-state="paused"] progress::-webkit-progress-value { background: light-dark(#e59622, #f0a83a); }

@@ -5,6 +5,7 @@ use std::sync::{atomic::{AtomicU64, Ordering::Relaxed}, Arc};
 
 #[derive(Default)]
 pub struct Progress {
+    pub part: std::sync::Mutex<String>,
     pub done: Arc<AtomicU64>,
     pub total: AtomicU64,
 }
@@ -52,6 +53,7 @@ pub async fn download_with_progress(url: &str, dir: &Path, progress: Arc<Progres
         bail!("{name} already exists");
     }
     let part = format!("{}.part", target.display());
+    *progress.part.lock().unwrap() = part.clone();
     let saved = target.display().to_string();
 
     if let Some(size) = size {
@@ -110,4 +112,16 @@ pub async fn download_with_progress(url: &str, dir: &Path, progress: Arc<Progres
     tokio::fs::rename(&part, &target).await?;
     println!();
     Ok(saved)
+}
+
+
+/// Deletes a partial download and its notes
+pub async fn discard(part: &str) {
+    if let Ok(meta) = tokio::fs::metadata(part).await {
+        for (start, _) in split_ranges(meta.len(), 8) {
+            let _ = tokio::fs::remove_file(format!("{part}.{start}")).await;
+        }
+    }
+    let _ = tokio::fs::remove_file(format!("{part}.tag")).await;
+    let _ = tokio::fs::remove_file(part).await;
 }
