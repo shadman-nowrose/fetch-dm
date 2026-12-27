@@ -52,8 +52,15 @@ async fn main() -> Result<()> {
     // Segmented download, if the server supports it
     if let Some(size) = size {
         let part = format!("{name}.part");
-        // Create the file at full size so each piece has its spot
-        tokio::fs::File::create(&part).await?.set_len(size).await?;
+                let resuming = tokio::fs::metadata(&part).await.map(|m| m.len() == size).unwrap_or(false);
+        if resuming {
+            println!("Resuming");
+        } else {
+            for (start, _) in split_ranges(size, 8) {
+                let _ = tokio::fs::remove_file(format!("{part}.{start}")).await;
+            }
+            tokio::fs::File::create(&part).await?.set_len(size).await?;
+        }
 
         let mut tasks = tokio::task::JoinSet::new();
         for (start, end) in split_ranges(size, 8) {
@@ -65,6 +72,9 @@ async fn main() -> Result<()> {
             result??; // stop if a task crashed or a piece failed
             finished += 1;
             println!("Finished {finished} pieces");
+        }
+        for (start, _) in split_ranges(size, 8) {
+            let _ = tokio::fs::remove_file(format!("{part}.{start}")).await;
         }
 
         tokio::fs::rename(&part, &name).await?;

@@ -20,9 +20,22 @@ pub fn split_ranges(size: u64, parts: u64) -> Vec<(u64, u64)> {
 
 
 pub async fn download_piece(url: String, path: String, start: u64, end: u64) -> Result<()> {
+    // Read this piece's note; no note means nothing downloaded yet
+    let note = format!("{path}.{start}");
+    let mut received: u64 = tokio::fs::read_to_string(&note)
+        .await
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let length = end - start + 1;
+    if received >= length {
+        return Ok(());
+    }
+    let from = start + received;
+
     let mut response = reqwest::Client::new()
         .get(&url)
-        .header("Range", format!("bytes={start}-{end}"))
+        .header("Range", format!("bytes={from}-{end}"))
         .send()
         .await?
         .error_for_status()?;
@@ -31,18 +44,17 @@ pub async fn download_piece(url: String, path: String, start: u64, end: u64) -> 
         bail!("Server ignored the range request");
     }
 
-    // Open the existing file and jump to this piece's spot
     let mut file = tokio::fs::OpenOptions::new().write(true).open(&path).await?;
-    file.seek(SeekFrom::Start(start)).await?;
+    file.seek(SeekFrom::Start(from)).await?;
 
-    let mut received: u64 = 0;
     while let Some(chunk) = response.chunk().await? {
         file.write_all(&chunk).await?;
+        file.flush().await?; // write the data before noting it
         received += chunk.len() as u64;
+        tokio::fs::write(&note, received.to_string()).await?;
     }
-    file.flush().await?;
 
-    if received != end - start + 1 {
+    if received != length {
         bail!("Piece is incomplete");
     }
     Ok(())
