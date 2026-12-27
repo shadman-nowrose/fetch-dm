@@ -1,13 +1,23 @@
 use anyhow::{bail, Result};
-use std::io::Write;
 use std::path::Path;
 use tokio::io::AsyncWriteExt;
+use std::sync::{atomic::{AtomicU64, Ordering::Relaxed}, Arc};
+
+#[derive(Default)]
+pub struct Progress {
+    pub done: Arc<AtomicU64>,
+    pub total: AtomicU64,
+}
 
 mod engine;
 use engine::{download_piece, split_ranges};
 
 /// Downloads `url` into `dir` and returns where the file was saved
 pub async fn download(url: &str, dir: &Path) -> Result<String> {
+    download_with_progress(url, dir, Arc::default()).await
+}
+
+pub async fn download_with_progress(url: &str, dir: &Path, progress: Arc<Progress>) -> Result<String> {
     let url = url.to_string();
     let mut response = reqwest::get(&url).await?.error_for_status()?;
 
@@ -45,6 +55,7 @@ pub async fn download(url: &str, dir: &Path) -> Result<String> {
     let saved = target.display().to_string();
 
     if let Some(size) = size {
+        progress.total.store(size, Relaxed);
         let version = probe
             .headers()
             .get("etag")
@@ -70,7 +81,7 @@ pub async fn download(url: &str, dir: &Path) -> Result<String> {
 
         let mut tasks = tokio::task::JoinSet::new();
         for (start, end) in split_ranges(size, 8) {
-            tasks.spawn(download_piece(url.clone(), part.clone(), start, end));
+            tasks.spawn(download_piece(url.clone(), part.clone(), start, end, progress.done.clone()));
         }
         let mut finished = 0;
         while let Some(result) = tasks.join_next().await {
@@ -89,12 +100,10 @@ pub async fn download(url: &str, dir: &Path) -> Result<String> {
 
     // Fallback: one connection
     let mut file = tokio::fs::File::create(&part).await?;
-    let mut done: u64 = 0;
+    progress.total.store(response.content_length().unwrap_or(0), Relaxed);
     while let Some(chunk) = response.chunk().await? {
         file.write_all(&chunk).await?;
-        done += chunk.len() as u64;
-        print!("\r{done} bytes");
-        std::io::stdout().flush()?;
+        progress.done.fetch_add(chunk.len() as u64, Relaxed);
     }
     file.flush().await?;
     drop(file);
