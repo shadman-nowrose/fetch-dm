@@ -30,7 +30,7 @@ async fn main() -> Result<()> {
     };
 
     match size {
-        Some(n) => println!("Server supports splitting ({n} bytes)"),
+        Some(n) => println!("Pieces: {:?}", split_ranges(n, 8)),
         None => println!("Using a single connection"),
     }
 
@@ -72,4 +72,21 @@ async fn main() -> Result<()> {
     tokio::fs::rename(&part, &name).await?;
     println!("\nSaved {name}");
     Ok(())
+ 
+}
+
+fn split_ranges(size: u64, parts: u64) -> Vec<(u64, u64)> {
+    let parts = parts.min(size).max(1); // never more pieces than bytes
+    let chunk = size / parts;
+    (0..parts)
+        .map(|i| {
+            let start = i * chunk;
+            let end = if i == parts - 1 {
+                size.saturating_sub(1) // last piece takes the rest
+            } else {
+                start + chunk - 1
+            };
+            (start, end)
+        })
+        .collect()
 }
