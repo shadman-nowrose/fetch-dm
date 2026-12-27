@@ -8,8 +8,31 @@ async fn main() -> Result<()> {
     // 1. Read the URL from the command line
     let url = std::env::args().nth(1).context("Usage: fetch <url>")?;
 
-    // 2. Ask the server for the file; 404 and similar become errors
+        // 2. Ask the server for the file; 404 and similar become errors
     let mut response = reqwest::get(&url).await?.error_for_status()?;
+
+    // NEW: ask for only the first byte to test range support
+    let probe = reqwest::Client::new()
+        .get(&url)
+        .header("Range", "bytes=0-0")
+        .send()
+        .await?;
+        // A size is only known here if the server honoured the range
+    let size: Option<u64> = if probe.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+        probe
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.rsplit('/').next()) // text after the "/"
+            .and_then(|v| v.parse().ok())
+    } else {
+        None
+    };
+
+    match size {
+        Some(n) => println!("Server supports splitting ({n} bytes)"),
+        None => println!("Using a single connection"),
+    }
 
     // 3. Pick a safe file name from the end of the URL
     let name: String = response
