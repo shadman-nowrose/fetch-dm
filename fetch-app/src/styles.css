@@ -1,22 +1,55 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #121318);
+  --side: light-dark(#f4f5f8, #181a22);
+  --card: light-dark(#f9f9fb, #1e202b);
+  --hover: light-dark(#edeef3, #272a38);
+  --line: light-dark(#e2e4ec, #2c3040);
+  --text: light-dark(#14151a, #ffffff);
+  --text2: light-dark(#5e6272, #9ba0b4);
+  --accent: light-dark(#7c5cff, #967bff);
+  --tint: light-dark(#ede8ff, #2a2444);
+  --ok: light-dark(#18a968, #34c782);
+  --error: light-dark(#e04355, #f25c6e);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body { display: flex; height: 100vh; background: #171a21; color: #eceef2; font: 14px "Segoe UI", sans-serif; }
-nav { width: 200px; padding: 20px 12px; background: #20242d; display: flex; flex-direction: column; gap: 4px; }
-h1 { font-size: 22px; padding: 0 10px 16px; }
-button, input { font: inherit; color: inherit; border: 0; border-radius: 8px; }
+body { display: flex; height: 100vh; background: var(--bg); color: var(--text); font: 14px "Segoe UI", sans-serif; }
+button, input, select { font: inherit; color: inherit; border: 0; border-radius: 8px; }
 button { cursor: pointer; }
-.filter { background: none; text-align: left; padding: 10px; }
-.filter.selected { background: #2e3441; font-weight: 600; }
+svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+nav { width: 210px; padding: 12px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.brand { display: flex; align-items: center; gap: 4px; margin-bottom: 12px; }
+h1 { font-size: 20px; }
+.item { display: flex; align-items: center; gap: 10px; padding: 11px; background: none; white-space: nowrap; }
+.item:hover { background: var(--hover); }
+.filter.selected { background: var(--tint); font-weight: 600; }
+#open-settings { margin-top: auto; }
+body.collapsed nav { width: 64px; }
+body.collapsed .label { display: none; }
+
 main { flex: 1; display: flex; flex-direction: column; padding: 20px; gap: 16px; min-width: 0; }
 .top { display: flex; gap: 10px; }
-#url { flex: 1; padding: 12px 14px; background: #252a34; }
-#go { padding: 0 22px; background: #0a7cff; font-weight: 600; }
+#url { flex: 1; padding: 12px 14px; background: var(--side); border: 1px solid var(--line); }
+#go { padding: 0 22px; background: #7c5cff; color: #fff; font-weight: 600; }
+#go:hover { background: #6846f5; }
 ul { list-style: none; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-li { background: #222731; border: 1px solid #323846; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
-li div { color: #9aa3b2; font-size: 12px; }
+li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
+li div { color: var(--text2); font-size: 12px; }
 progress { appearance: none; width: 100%; height: 6px; }
-progress::-webkit-progress-bar { background: #343a47; border-radius: 3px; }
-progress::-webkit-progress-value { background: #0a7cff; border-radius: 3px; }
-li[data-state="done"] progress::-webkit-progress-value { background: #2ea866; }
-li[data-state="error"] div { color: #ff7b72; }
+progress::-webkit-progress-bar { background: var(--hover); border-radius: 3px; }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 3px; }
+li[data-state="done"] progress::-webkit-progress-value { background: var(--ok); }
+li[data-state="error"] { border-color: var(--error); }
 ul[data-filter="active"] li:not([data-state="active"]),
 ul[data-filter="done"] li:not([data-state="done"]) { display: none; }
+
+dialog { margin: auto; width: 320px; padding: 20px; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 12px; }
+dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+dialog form { display: flex; flex-direction: column; gap: 16px; }
+label { display: flex; justify-content: space-between; align-items: center; }
+select { padding: 8px; background: var(--side); }
+dialog .item { align-self: flex-end; background: var(--hover); }

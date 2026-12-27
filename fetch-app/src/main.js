@@ -65,3 +65,29 @@ document.querySelectorAll(".filter").forEach((f) => {
     list.dataset.filter = f.dataset.filter;
   });
 });
+
+
+// Settings and theme
+const theme = document.querySelector("#theme");
+
+function applyTheme(value) {
+  if (value === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = value;
+  theme.value = value;
+}
+
+applyTheme(localStorage.getItem("theme") || "system");
+theme.addEventListener("change", () => {
+  localStorage.setItem("theme", theme.value);
+  applyTheme(theme.value);
+});
+document.querySelector("#open-settings").addEventListener("click", () => {
+  document.querySelector("#settings").showModal();
+});
+
+// Collapsible sidebar
+document.body.classList.toggle("collapsed", localStorage.getItem("collapsed") === "true");
+document.querySelector("#toggle").addEventListener("click", () => {
+  const collapsed = document.body.classList.toggle("collapsed");
+  localStorage.setItem("collapsed", collapsed);
+});

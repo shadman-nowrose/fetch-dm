@@ -8,10 +8,14 @@
   </head>
   <body>
     <nav>
-      <h1>Fetch</h1>
-      <button class="filter selected" data-filter="all">All downloads</button>
-      <button class="filter" data-filter="active">Active</button>
-      <button class="filter" data-filter="done">Completed</button>
+      <div class="brand">
+        <button id="toggle" class="item" title="Collapse sidebar"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+        <h1 class="label">Fetch</h1>
+      </div>
+      <button class="item filter selected" data-filter="all" title="All downloads"><svg viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span class="label">All downloads</span></button>
+      <button class="item filter" data-filter="active" title="Active"><svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg><span class="label">Active</span></button>
+      <button class="item filter" data-filter="done" title="Completed"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg><span class="label">Completed</span></button>
+      <button id="open-settings" class="item" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span class="label">Settings</span></button>
     </nav>
     <main>
       <div class="top">
@@ -20,5 +24,18 @@
       </div>
       <ul id="list" data-filter="all"></ul>
     </main>
+    <dialog id="settings">
+      <form method="dialog">
+        <h2>Settings</h2>
+        <label>Theme
+          <select id="theme">
+            <option value="system">Follow Windows</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <button class="item">Close</button>
+      </form>
+    </dialog>
   </body>
 </html>
