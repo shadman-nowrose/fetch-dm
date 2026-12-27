@@ -17,8 +17,17 @@ impl Db {
 }
 
 #[tauri::command]
-async fn download_file(app: tauri::AppHandle, jobs: State<'_, Jobs>, db: State<'_, Db>, id: u32, url: String) -> Result<String, String> {
-    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+async fn download_file(app: tauri::AppHandle, jobs: State<'_, Jobs>, db: State<'_, Db>, id: u32, url: String, folder: Option<String>, connections: u64) -> Result<String, String> {
+    // A paused download stays in its original folder
+    let old: String = db.0.lock().unwrap()
+        .query_row("SELECT part FROM downloads WHERE url = ?1", [&url], |r| r.get(0))
+        .unwrap_or_default();
+    let old = std::path::PathBuf::from(old);
+    let dir = match (old.exists(), old.parent(), folder) {
+        (true, Some(parent), _) => parent.to_path_buf(),
+        (_, _, Some(chosen)) => chosen.into(),
+        _ => app.path().download_dir().map_err(|e| e.to_string())?,
+    };
     // Saved as "paused", so closing the app mid-download restores it that way
     db.run("INSERT INTO downloads (url) VALUES (?1) ON CONFLICT(url) DO UPDATE SET state = 'paused'", [&url]);
 
@@ -42,7 +51,7 @@ async fn download_file(app: tauri::AppHandle, jobs: State<'_, Jobs>, db: State<'
     });
 
     let result = tokio::select! {
-        r = fetch_dm::download_with_progress(&url, &dir, progress.clone()) => r.map_err(|e| format!("{e:#}")),
+        r = fetch_dm::download_with_progress(&url, &dir, connections.clamp(1, 16), progress.clone()) => r.map_err(|e| format!("{e:#}")),
         _ = stop.notified() => Err("stopped".to_string()),
     };
     done.store(true, Relaxed);
@@ -97,6 +106,7 @@ fn history(db: State<'_, Db>) -> Result<Vec<(String, String, String)>, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(Jobs::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;

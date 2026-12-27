@@ -15,10 +15,10 @@ use engine::{download_piece, split_ranges};
 
 /// Downloads `url` into `dir` and returns where the file was saved
 pub async fn download(url: &str, dir: &Path) -> Result<String> {
-    download_with_progress(url, dir, Arc::default()).await
+    download_with_progress(url, dir, 8, Arc::default()).await
 }
 
-pub async fn download_with_progress(url: &str, dir: &Path, progress: Arc<Progress>) -> Result<String> {
+pub async fn download_with_progress(url: &str, dir: &Path, parts: u64, progress: Arc<Progress>) -> Result<String> {
     let url = url.to_string();
     let mut response = reqwest::get(&url).await?.error_for_status()?;
 
@@ -65,6 +65,8 @@ pub async fn download_with_progress(url: &str, dir: &Path, progress: Arc<Progres
             .and_then(|v| v.to_str().ok())
             .unwrap_or("")
             .to_string();
+                // A different connection count means different pieces, so start over
+        let version = if version.is_empty() { version } else { format!("{version}|{parts}") };
         let tag = format!("{part}.tag");
         let same_version = !version.is_empty()
             && tokio::fs::read_to_string(&tag).await.map(|t| t == version).unwrap_or(false);
@@ -74,15 +76,13 @@ pub async fn download_with_progress(url: &str, dir: &Path, progress: Arc<Progres
         if resuming {
             println!("Resuming");
         } else {
-            for (start, _) in split_ranges(size, 8) {
-                let _ = tokio::fs::remove_file(format!("{part}.{start}")).await;
-            }
+            remove_notes(&part, size).await;
             tokio::fs::File::create(&part).await?.set_len(size).await?;
             tokio::fs::write(&tag, &version).await?;
         }
 
         let mut tasks = tokio::task::JoinSet::new();
-        for (start, end) in split_ranges(size, 8) {
+        for (start, end) in split_ranges(size, parts) {
             tasks.spawn(download_piece(url.clone(), part.clone(), start, end, progress.done.clone()));
         }
         let mut finished = 0;
@@ -92,9 +92,7 @@ pub async fn download_with_progress(url: &str, dir: &Path, progress: Arc<Progres
             println!("Finished {finished} pieces");
         }
 
-        for (start, _) in split_ranges(size, 8) {
-            let _ = tokio::fs::remove_file(format!("{part}.{start}")).await;
-        }
+        remove_notes(&part, size).await;
         let _ = tokio::fs::remove_file(&tag).await;
         tokio::fs::rename(&part, &target).await?;
         return Ok(saved);
@@ -118,10 +116,16 @@ pub async fn download_with_progress(url: &str, dir: &Path, progress: Arc<Progres
 /// Deletes a partial download and its notes
 pub async fn discard(part: &str) {
     if let Ok(meta) = tokio::fs::metadata(part).await {
-        for (start, _) in split_ranges(meta.len(), 8) {
-            let _ = tokio::fs::remove_file(format!("{part}.{start}")).await;
-        }
+        remove_notes(part, meta.len()).await;
     }
     let _ = tokio::fs::remove_file(format!("{part}.tag")).await;
     let _ = tokio::fs::remove_file(part).await;
+}
+
+async fn remove_notes(part: &str, size: u64) {
+    for parts in [4, 8, 16] {
+        for (start, _) in split_ranges(size, parts) {
+            let _ = tokio::fs::remove_file(format!("{part}.{start}")).await;
+        }
+    }
 }

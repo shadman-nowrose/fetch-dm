@@ -53,7 +53,12 @@ async function start(row) {
   row.pause.textContent = "Pause";
   row.status.textContent = "Starting…";
   try {
-    const saved = await invoke("download_file", { id: row.id, url: row.url });
+    const saved = await invoke("download_file", {
+      id: row.id,
+      url: row.url,
+      folder: localStorage.getItem("folder"),
+      connections: Number(localStorage.getItem("connections") || 8),
+    });
     row.li.dataset.state = "done";
     row.bar.value = 100;
     row.status.textContent = `Saved to ${saved}`;
@@ -138,3 +143,16 @@ invoke("history").then((items) => {
     }
   }
 });
+
+const folder = document.querySelector("#folder");
+const connections = document.querySelector("#connections");
+folder.textContent = localStorage.getItem("folder") || "Downloads";
+connections.value = localStorage.getItem("connections") || "8";
+
+folder.addEventListener("click", async () => {
+  const picked = await window.__TAURI__.dialog.open({ directory: true });
+  if (!picked) return;
+  localStorage.setItem("folder", picked);
+  folder.textContent = picked;
+});
+connections.addEventListener("change", () => localStorage.setItem("connections", connections.value));
