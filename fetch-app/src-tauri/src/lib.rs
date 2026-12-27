@@ -1,57 +1,96 @@
-use std::collections::HashMap;
+use rusqlite::{params, Connection};
 use std::sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex};
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 use tauri::{Emitter, Manager, State};
 use tokio::sync::Notify;
 
 #[derive(Default)]
-struct Jobs {
-    stops: Mutex<HashMap<u32, Arc<Notify>>>,
-    parts: Mutex<HashMap<u32, String>>,
+struct Jobs(Mutex<HashMap<u32, Arc<Notify>>>);
+struct Db(Mutex<Connection>);
+
+impl Db {
+    fn run(&self, sql: &str, values: impl rusqlite::Params) {
+        if let Err(e) = self.0.lock().unwrap().execute(sql, values) {
+            eprintln!("database error: {e}");
+        }
+    }
 }
 
 #[tauri::command]
-async fn download_file(app: tauri::AppHandle, jobs: State<'_, Jobs>, id: u32, url: String) -> Result<String, String> {
+async fn download_file(app: tauri::AppHandle, jobs: State<'_, Jobs>, db: State<'_, Db>, id: u32, url: String) -> Result<String, String> {
     let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    // Saved as "paused", so closing the app mid-download restores it that way
+    db.run("INSERT INTO downloads (url) VALUES (?1) ON CONFLICT(url) DO UPDATE SET state = 'paused'", [&url]);
+
     let progress = Arc::new(fetch_dm::Progress::default());
     let done = Arc::new(AtomicBool::new(false));
     let stop = Arc::new(Notify::new());
-    jobs.stops.lock().unwrap().insert(id, stop.clone());
+    jobs.0.lock().unwrap().insert(id, stop.clone());
 
-    let (p, d, window) = (progress.clone(), done.clone(), app.clone());
+    let (p, d, window, link) = (progress.clone(), done.clone(), app.clone(), url.clone());
     std::thread::spawn(move || {
+        let mut part_saved = false;
         while !d.load(Relaxed) {
+            let part = p.part.lock().unwrap().clone();
+            if !part_saved && !part.is_empty() {
+                window.state::<Db>().run("UPDATE downloads SET part = ?1 WHERE url = ?2", [&part, &link]);
+                part_saved = true;
+            }
             let _ = window.emit("progress", (id, p.done.load(Relaxed), p.total.load(Relaxed)));
             std::thread::sleep(Duration::from_millis(200));
         }
     });
 
-    // Whichever finishes first wins: the download, or a stop request
     let result = tokio::select! {
         r = fetch_dm::download_with_progress(&url, &dir, progress.clone()) => r.map_err(|e| format!("{e:#}")),
         _ = stop.notified() => Err("stopped".to_string()),
     };
     done.store(true, Relaxed);
-    jobs.stops.lock().unwrap().remove(&id);
+    jobs.0.lock().unwrap().remove(&id);
+
+    let (state, saved) = match &result {
+        Ok(path) => ("done", path.clone()),
+        Err(e) if e == "stopped" => ("paused", String::new()),
+        Err(_) => ("error", String::new()),
+    };
     let part = progress.part.lock().unwrap().clone();
-    jobs.parts.lock().unwrap().insert(id, part);
+    db.run(
+        "UPDATE downloads SET state = ?1, saved = ?2, part = CASE WHEN ?3 = '' THEN part ELSE ?3 END WHERE url = ?4",
+        params![state, saved, part, url],
+    );
     result
 }
 
 #[tauri::command]
 fn stop_download(jobs: State<'_, Jobs>, id: u32) {
-    if let Some(stop) = jobs.stops.lock().unwrap().get(&id) {
+    if let Some(stop) = jobs.0.lock().unwrap().get(&id) {
         stop.notify_one();
     }
 }
 
 #[tauri::command]
-async fn discard_download(jobs: State<'_, Jobs>, id: u32) -> Result<(), String> {
-    let part = jobs.parts.lock().unwrap().remove(&id);
-    if let Some(part) = part.filter(|p| !p.is_empty()) {
+async fn discard_download(db: State<'_, Db>, url: String) -> Result<(), String> {
+    let part: String = db.0.lock().unwrap()
+        .query_row("SELECT part FROM downloads WHERE url = ?1", [&url], |r| r.get(0))
+        .unwrap_or_default();
+    if !part.is_empty() {
         fetch_dm::discard(&part).await;
     }
+    db.run("DELETE FROM downloads WHERE url = ?1", [&url]);
     Ok(())
+}
+
+#[tauri::command]
+fn history(db: State<'_, Db>) -> Result<Vec<(String, String, String)>, String> {
+    let conn = db.0.lock().unwrap();
+    let mut stmt = conn
+        .prepare("SELECT url, state, saved FROM downloads ORDER BY rowid")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(|e| e.to_string())?;
+    let list: Result<Vec<(String, String, String)>, rusqlite::Error> = rows.collect();
+    list.map_err(|e| e.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -59,7 +98,22 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(Jobs::default())
-        .invoke_handler(tauri::generate_handler![download_file, stop_download, discard_download])
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let conn = Connection::open(dir.join("fetch.db"))?;
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS downloads (
+                    url TEXT PRIMARY KEY,
+                    state TEXT NOT NULL DEFAULT 'paused',
+                    saved TEXT NOT NULL DEFAULT '',
+                    part TEXT NOT NULL DEFAULT '')",
+                [],
+            )?;
+            app.manage(Db(Mutex::new(conn)));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![download_file, stop_download, discard_download, history])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -42,7 +42,7 @@ function addRow(id, url) {
 }
 
 async function remove(row) {
-  await invoke("discard_download", { id: row.id });
+  await invoke("discard_download", { url: row.url });
   row.li.remove();
   rows.delete(row.id);
   active.delete(row.url);
@@ -120,4 +120,21 @@ document.body.classList.toggle("collapsed", localStorage.getItem("collapsed") ==
 document.querySelector("#toggle").addEventListener("click", () => {
   const collapsed = document.body.classList.toggle("collapsed");
   localStorage.setItem("collapsed", collapsed);
+});
+
+// Bring back the saved list
+invoke("history").then((items) => {
+  for (const [url, state, saved] of items) {
+    const row = addRow(nextId++, url);
+    row.li.dataset.state = state;
+    if (state === "done") {
+      row.bar.value = 100;
+      row.status.textContent = `Saved to ${saved}`;
+      row.actions.remove();
+    } else {
+      active.add(url);
+      row.status.textContent = state === "paused" ? "Paused" : "Failed";
+      row.pause.textContent = state === "paused" ? "Resume" : "Retry";
+    }
+  }
 });
