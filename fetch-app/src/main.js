@@ -175,3 +175,14 @@ updateButton.addEventListener("click", async () => {
   }
   updateButton.disabled = false;
 });
+
+
+// Links sent by the browser extension
+function receive(links) {
+  for (const link of links || []) {
+    const url = new URL(link).searchParams.get("url");
+    if (url && /^https?:\/\//i.test(url)) input.value = url;
+  }
+}
+window.__TAURI__.deepLink.getCurrent().then(receive);
+window.__TAURI__.deepLink.onOpenUrl(receive);
