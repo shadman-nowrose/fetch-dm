@@ -25,12 +25,12 @@ A fast, quiet download manager for Windows, built in Rust.
 - [x] Choose the download folder and connection count
 
 ### 0.6 Installer and updates
-- [ ] Windows installer published on GitHub Releases
-- [ ] Signed in-app updates (keep the private key out of the repo)
+- [x] Windows installer published on GitHub Releases
+- [x] Signed in-app updates (keep the private key out of the repo)
 
 ### 0.7 Browser extension
-- [ ] Right-click "Download with Fetch"
-- [ ] Optional automatic catching
+- [x] Right-click "Download with Fetch"
+- [x] Optional automatic catching
 
 ### 0.8 Speed limits and sorting
 - [ ] Speed limiter
