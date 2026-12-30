@@ -1,20 +1,22 @@
-use anyhow::{bail, Result};
+use anyhow::Result;
 use std::path::Path;
+use std::sync::{atomic::{AtomicU64, Ordering::Relaxed}, Arc, Mutex};
 use tokio::io::AsyncWriteExt;
-use std::sync::{atomic::{AtomicU64, Ordering::Relaxed}, Arc};
-
-#[derive(Default)]
-pub struct Progress {
-    pub part: std::sync::Mutex<String>,
-    pub done: Arc<AtomicU64>,
-    pub total: AtomicU64,
-}
 
 mod engine;
 pub use engine::set_speed_limit;
 use engine::{download_piece, split_ranges};
 
-/// Downloads `url` into `dir` and returns where the file was saved
+// Only one download at a time may pick a file name
+static CLAIM: Mutex<()> = Mutex::new(());
+
+#[derive(Default)]
+pub struct Progress {
+    pub done: Arc<AtomicU64>,
+    pub total: AtomicU64,
+    pub part: Mutex<String>,
+}
+
 pub async fn download(url: &str, dir: &Path) -> Result<String> {
     download_with_progress(url, dir, 8, None, Arc::default()).await
 }
@@ -38,87 +40,130 @@ pub async fn download_with_progress(url: &str, dir: &Path, parts: u64, custom: O
     } else {
         None
     };
+    let version = probe
+        .headers()
+        .get("etag")
+        .or_else(|| probe.headers().get("last-modified"))
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
 
-    let name: String = response
-        .url()
-        .path_segments()
-        .and_then(|mut parts| parts.next_back())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("download.bin")
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || "._-%".contains(c) { c } else { '_' })
-        .collect();
-    
-    let name = match custom.map(clean_name) {
-        Some(c) if !c.is_empty() => c,
-        _ => name,
+    let name = pick_name(&response, custom);
+
+    // Claim a free name and leave a note saying which link owns it
+    let wanted = format!("{url}\n{version}|{parts}");
+    let (target, part, tag, previous) = {
+        let _lock = CLAIM.lock().unwrap();
+        let mut number = 0;
+        loop {
+            let target = dir.join(numbered(&name, number));
+            let part = format!("{}.part", target.display());
+            let tag = format!("{part}.tag");
+            let previous = std::fs::read_to_string(&tag).unwrap_or_default();
+            let ours = previous.lines().next() == Some(url.as_str());
+            if !target.exists() && (ours || !Path::new(&part).exists()) {
+                std::fs::create_dir_all(dir)?;
+                std::fs::write(&tag, &wanted)?;
+                if !Path::new(&part).exists() {
+                    std::fs::File::create(&part)?;
+                }
+                break (target, part, tag, previous);
+            }
+            number += 1;
+        }
     };
-
-    let target = dir.join(&name);
-    if target.exists() {
-        bail!("{name} already exists");
-    }
-    let part = format!("{}.part", target.display());
     *progress.part.lock().unwrap() = part.clone();
-    let saved = target.display().to_string();
 
     if let Some(size) = size {
         progress.total.store(size, Relaxed);
-        let version = probe
-            .headers()
-            .get("etag")
-            .or_else(|| probe.headers().get("last-modified"))
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_string();
-                // A different connection count means different pieces, so start over
-        let version = if version.is_empty() { version } else { format!("{version}|{parts}") };
-        let tag = format!("{part}.tag");
-        let same_version = !version.is_empty()
-            && tokio::fs::read_to_string(&tag).await.map(|t| t == version).unwrap_or(false);
-        let resuming = same_version
+        let resuming = !version.is_empty()
+            && previous == wanted
             && tokio::fs::metadata(&part).await.map(|m| m.len() == size).unwrap_or(false);
 
-        if resuming {
-            println!("Resuming");
-        } else {
+        if !resuming {
             remove_notes(&part, size).await;
             tokio::fs::File::create(&part).await?.set_len(size).await?;
-            tokio::fs::write(&tag, &version).await?;
         }
 
         let mut tasks = tokio::task::JoinSet::new();
         for (start, end) in split_ranges(size, parts) {
             tasks.spawn(download_piece(url.clone(), part.clone(), start, end, progress.done.clone()));
         }
-        let mut finished = 0;
         while let Some(result) = tasks.join_next().await {
             result??;
-            finished += 1;
-            println!("Finished {finished} pieces");
         }
-
         remove_notes(&part, size).await;
-        let _ = tokio::fs::remove_file(&tag).await;
-        tokio::fs::rename(&part, &target).await?;
-        return Ok(saved);
+    } else {
+        // Fallback: one connection
+        progress.total.store(response.content_length().unwrap_or(0), Relaxed);
+        let mut file = tokio::fs::File::create(&part).await?;
+        while let Some(chunk) = response.chunk().await? {
+            file.write_all(&chunk).await?;
+            progress.done.fetch_add(chunk.len() as u64, Relaxed);
+            engine::throttle(chunk.len()).await;
+        }
+        file.flush().await?;
     }
 
-    // Fallback: one connection
-    let mut file = tokio::fs::File::create(&part).await?;
-    progress.total.store(response.content_length().unwrap_or(0), Relaxed);
-    while let Some(chunk) = response.chunk().await? {
-        file.write_all(&chunk).await?;
-        progress.done.fetch_add(chunk.len() as u64, Relaxed);
-        engine::throttle(chunk.len()).await;
-    }
-    file.flush().await?;
-    drop(file);
     tokio::fs::rename(&part, &target).await?;
-    println!();
-    Ok(saved)
+    let _ = tokio::fs::remove_file(&tag).await;
+    Ok(target.display().to_string())
 }
 
+// The user's name wins; otherwise the server's, otherwise the link's
+fn pick_name(response: &reqwest::Response, custom: Option<&str>) -> String {
+    let server = response
+        .headers()
+        .get("content-disposition")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').find_map(|p| p.trim().strip_prefix("filename=")))
+        .map(|v| clean_name(v.trim_matches('"')))
+        .filter(|n| !n.is_empty());
+    let from_link = response
+        .url()
+        .path_segments()
+        .and_then(|mut p| p.next_back())
+        .map(clean_name)
+        .filter(|n| !n.is_empty());
+    let suggested = server.or(from_link).unwrap_or_else(|| "download.bin".to_string());
+
+    match custom.map(clean_name).filter(|c| !c.is_empty()) {
+        Some(chosen) => match (Path::new(&chosen).extension(), Path::new(&suggested).extension()) {
+            (None, Some(ext)) => format!("{chosen}.{}", ext.to_string_lossy()),
+            _ => chosen,
+        },
+        None => suggested,
+    }
+}
+
+// file.zip, file (1).zip, file (2).zip ...
+fn numbered(name: &str, number: u32) -> String {
+    if number == 0 {
+        return name.to_string();
+    }
+    let path = Path::new(name);
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    match path.extension() {
+        Some(ext) => format!("{stem} ({number}).{}", ext.to_string_lossy()),
+        None => format!("{stem} ({number})"),
+    }
+}
+
+// Removes what Windows rejects, so a name can't point to another folder
+fn clean_name(name: &str) -> String {
+    let cleaned = name
+        .chars()
+        .map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c })
+        .collect::<String>()
+        .trim_matches(|c| c == '.' || c == ' ')
+        .to_string();
+    let stem = cleaned.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.ends_with(|c: char| c.is_ascii_digit()));
+    if reserved { format!("_{cleaned}") } else { cleaned }
+}
 
 /// Deletes a partial download and its notes
 pub async fn discard(part: &str) {
@@ -135,14 +180,4 @@ async fn remove_notes(part: &str, size: u64) {
             let _ = tokio::fs::remove_file(format!("{part}.{start}")).await;
         }
     }
-}
-
-
-// Removes characters Windows rejects, so a name can't point to another folder
-fn clean_name(name: &str) -> String {
-    name.chars()
-        .map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c })
-        .collect::<String>()
-        .trim_matches(|c| c == '.' || c == ' ')
-        .to_string()
 }
