@@ -11,6 +11,7 @@ pub struct Progress {
 }
 
 mod engine;
+pub use engine::set_speed_limit;
 use engine::{download_piece, split_ranges};
 
 /// Downloads `url` into `dir` and returns where the file was saved
@@ -104,6 +105,7 @@ pub async fn download_with_progress(url: &str, dir: &Path, parts: u64, progress:
     while let Some(chunk) = response.chunk().await? {
         file.write_all(&chunk).await?;
         progress.done.fetch_add(chunk.len() as u64, Relaxed);
+        engine::throttle(chunk.len()).await;
     }
     file.flush().await?;
     drop(file);

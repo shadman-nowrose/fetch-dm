@@ -191,3 +191,12 @@ window.__TAURI__.deepLink.onOpenUrl(receive);
 const sort = document.querySelector("#sort");
 sort.checked = localStorage.getItem("sort") !== "false";
 sort.addEventListener("change", () => localStorage.setItem("sort", sort.checked));
+
+const limit = document.querySelector("#limit");
+const applyLimit = () => invoke("set_speed_limit", { bytesPerSecond: Number(limit.value) });
+limit.value = localStorage.getItem("limit") || "0";
+applyLimit();
+limit.addEventListener("change", () => {
+  localStorage.setItem("limit", limit.value);
+  applyLimit();
+});

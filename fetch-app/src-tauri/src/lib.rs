@@ -79,6 +79,7 @@ async fn download_file(app: tauri::AppHandle, jobs: State<'_, Jobs>, db: State<'
     done.store(true, Relaxed);
     jobs.0.lock().unwrap().remove(&id);
 
+    let result = result.map(|path| if sort { sort_file(path) } else { path });
     let (state, saved) = match &result {
         Ok(path) => ("done", path.clone()),
         Err(e) if e == "stopped" => ("paused", String::new()),
@@ -125,6 +126,11 @@ fn history(db: State<'_, Db>) -> Result<Vec<(String, String, String)>, String> {
     list.map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn set_speed_limit(bytes_per_second: u64) {
+    fetch_dm::set_speed_limit(bytes_per_second);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -153,7 +159,7 @@ pub fn run() {
             app.manage(Db(Mutex::new(conn)));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![download_file, stop_download, discard_download, history])
+        .invoke_handler(tauri::generate_handler![download_file, stop_download, discard_download, history, set_speed_limit])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

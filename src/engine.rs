@@ -2,6 +2,32 @@ use anyhow::{bail, Result};
 use std::io::SeekFrom;
 use std::sync::{atomic::{AtomicU64, Ordering::Relaxed}, Arc};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+static LIMIT: AtomicU64 = AtomicU64::new(0); // bytes per second, 0 = unlimited
+static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn set_speed_limit(bytes_per_second: u64) {
+    LIMIT.store(bytes_per_second, Relaxed);
+}
+
+// Each chunk books a time slot, then waits for it to pass
+pub async fn throttle(bytes: usize) {
+    let limit = LIMIT.load(Relaxed);
+    if limit == 0 {
+        return;
+    }
+    let wait = {
+        let mut next = NEXT.lock().unwrap();
+        let now = Instant::now();
+        let start = next.map_or(now, |t| t.max(now));
+        let end = start + Duration::from_secs_f64(bytes as f64 / limit as f64);
+        *next = Some(end);
+        end - now
+    };
+    tokio::time::sleep(wait).await;
+}
 
 pub fn split_ranges(size: u64, parts: u64) -> Vec<(u64, u64)> {
     let parts = parts.min(size).max(1);
@@ -47,6 +73,7 @@ pub async fn download_piece(url: String, path: String, start: u64, end: u64, don
         received += chunk.len() as u64;
         done.fetch_add(chunk.len() as u64, Relaxed);
         tokio::fs::write(&note, received.to_string()).await?;
+        throttle(chunk.len()).await;
     }
 
     if received != length {
