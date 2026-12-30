@@ -1,15 +1,17 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
+const $ = (selector) => document.querySelector(selector);
 
-const input = document.querySelector("#url");
-const button = document.querySelector("#go");
-const list = document.querySelector("#list");
-
+const input = $("#url");
+const button = $("#go");
+const list = $("#list");
 const rows = new Map();
 const active = new Set();
 let nextId = 0;
 
-function addRow(id, url) {
+const mb = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`;
+
+function addRow(id, url, title) {
   const li = document.createElement("li");
   const name = document.createElement("strong");
   const bar = document.createElement("progress");
@@ -17,7 +19,7 @@ function addRow(id, url) {
   const actions = document.createElement("span");
   const pause = document.createElement("button");
   const cancel = document.createElement("button");
-  name.textContent = url.split("/").pop() || url;
+  name.textContent = title || url.split("/").pop() || url;
   bar.max = 100;
   bar.value = 0;
   pause.textContent = "Pause";
@@ -48,10 +50,23 @@ async function remove(row) {
   active.delete(row.url);
 }
 
+async function showDone(row, saved) {
+  row.li.dataset.state = "done";
+  row.bar.value = 100;
+  const open = document.createElement("button");
+  open.textContent = "Open folder";
+  open.addEventListener("click", () => window.__TAURI__.opener.revealItemInDir(saved));
+  row.actions.replaceChildren(open);
+  const size = await invoke("file_size", { path: saved });
+  row.status.textContent = size ? `${mb(size)} · ${saved}` : `File moved or deleted · ${saved}`;
+}
+
 async function start(row) {
   row.li.dataset.state = "active";
   row.pause.textContent = "Pause";
   row.status.textContent = "Starting…";
+  row.last = null;
+  row.speed = 0;
   try {
     const saved = await invoke("download_file", {
       id: row.id,
@@ -59,12 +74,11 @@ async function start(row) {
       folder: localStorage.getItem("folder"),
       connections: Number(localStorage.getItem("connections") || 8),
       sort: localStorage.getItem("sort") !== "false",
+      name: row.name,
+      picked: row.picked,
     });
-    row.li.dataset.state = "done";
-    row.bar.value = 100;
-    row.status.textContent = `Saved to ${saved}`;
-    row.actions.remove();
     active.delete(row.url);
+    await showDone(row, saved);
   } catch (error) {
     if (row.cancelled) return remove(row);
     const paused = error === "stopped";
@@ -77,88 +91,117 @@ async function start(row) {
 listen("progress", ({ payload: [id, done, total] }) => {
   const row = rows.get(id);
   if (!row || !total || row.li.dataset.state !== "active") return;
+  const now = Date.now();
+  if (!row.last) {
+    if (done) row.last = { done, now };
+  } else if (now - row.last.now >= 1000) {
+    row.speed = ((done - row.last.done) * 1000) / (now - row.last.now);
+    row.last = { done, now };
+  }
   row.bar.value = (done / total) * 100;
-  row.status.textContent = `${(done / 1e6).toFixed(1)} of ${(total / 1e6).toFixed(1)} MB`;
+  row.status.textContent = `${mb(done)} of ${mb(total)} · ${mb(row.speed)}/s`;
 });
+
+// New download pop-up
+const add = $("#add");
+let pendingUrl = "";
+let picked = null;
 
 button.addEventListener("click", () => {
   const url = input.value.trim();
   if (!url || active.has(url)) return;
-  active.add(url);
-  input.value = "";
-  start(addRow(nextId++, url));
+  pendingUrl = url;
+  picked = null;
+  let name = url.split(/[?#]/)[0].split("/").pop() || "download.bin";
+  try { name = decodeURIComponent(name); } catch {}
+  $("#name").value = name;
+  $("#pick").textContent = localStorage.getItem("folder") || "Downloads";
+  add.returnValue = "";
+  add.showModal();
 });
 
+$("#pick").addEventListener("click", async () => {
+  const chosen = await window.__TAURI__.dialog.open({ directory: true });
+  if (!chosen) return;
+  picked = chosen;
+  $("#pick").textContent = chosen;
+});
+
+add.addEventListener("close", () => {
+  if (add.returnValue !== "ok") return;
+  active.add(pendingUrl);
+  input.value = "";
+  const name = $("#name").value.trim();
+  const row = addRow(nextId++, pendingUrl, name);
+  row.name = name;
+  row.picked = picked;
+  start(row);
+});
 
 input.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") button.click();
+  if (e.key === "Enter") {
+    e.preventDefault();
+    button.click();
+  }
 });
 
 document.querySelectorAll(".filter").forEach((f) => {
   f.addEventListener("click", () => {
-    document.querySelector(".filter.selected").classList.remove("selected");
+    $(".filter.selected").classList.remove("selected");
     f.classList.add("selected");
     list.dataset.filter = f.dataset.filter;
   });
 });
 
-
-// Settings and theme
-const theme = document.querySelector("#theme");
+// Settings
+const theme = $("#theme");
+const folder = $("#folder");
+const connections = $("#connections");
+const sort = $("#sort");
+const limit = $("#limit");
 
 function applyTheme(value) {
   if (value === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = value;
   theme.value = value;
 }
-
 applyTheme(localStorage.getItem("theme") || "system");
 theme.addEventListener("change", () => {
   localStorage.setItem("theme", theme.value);
   applyTheme(theme.value);
 });
-document.querySelector("#open-settings").addEventListener("click", () => {
-  document.querySelector("#settings").showModal();
+$("#open-settings").addEventListener("click", () => $("#settings").showModal());
+
+folder.textContent = localStorage.getItem("folder") || "Downloads";
+folder.addEventListener("click", async () => {
+  const chosen = await window.__TAURI__.dialog.open({ directory: true });
+  if (!chosen) return;
+  localStorage.setItem("folder", chosen);
+  folder.textContent = chosen;
+});
+
+connections.value = localStorage.getItem("connections") || "8";
+connections.addEventListener("change", () => localStorage.setItem("connections", connections.value));
+
+sort.checked = localStorage.getItem("sort") !== "false";
+sort.addEventListener("change", () => localStorage.setItem("sort", sort.checked));
+
+const applyLimit = () => invoke("set_speed_limit", { bytesPerSecond: Number(limit.value) });
+limit.value = localStorage.getItem("limit") || "0";
+applyLimit();
+limit.addEventListener("change", () => {
+  localStorage.setItem("limit", limit.value);
+  applyLimit();
 });
 
 // Collapsible sidebar
 document.body.classList.toggle("collapsed", localStorage.getItem("collapsed") === "true");
-document.querySelector("#toggle").addEventListener("click", () => {
-  const collapsed = document.body.classList.toggle("collapsed");
-  localStorage.setItem("collapsed", collapsed);
+$("#toggle").addEventListener("click", () => {
+  localStorage.setItem("collapsed", document.body.classList.toggle("collapsed"));
 });
 
-// Bring back the saved list
-invoke("history").then((items) => {
-  for (const [url, state, saved] of items) {
-    const row = addRow(nextId++, url);
-    row.li.dataset.state = state;
-    if (state === "done") {
-      row.bar.value = 100;
-      row.status.textContent = `Saved to ${saved}`;
-      row.actions.remove();
-    } else {
-      active.add(url);
-      row.status.textContent = state === "paused" ? "Paused" : "Failed";
-      row.pause.textContent = state === "paused" ? "Resume" : "Retry";
-    }
-  }
-});
-
-const folder = document.querySelector("#folder");
-const connections = document.querySelector("#connections");
-folder.textContent = localStorage.getItem("folder") || "Downloads";
-connections.value = localStorage.getItem("connections") || "8";
-
-folder.addEventListener("click", async () => {
-  const picked = await window.__TAURI__.dialog.open({ directory: true });
-  if (!picked) return;
-  localStorage.setItem("folder", picked);
-  folder.textContent = picked;
-});
-connections.addEventListener("change", () => localStorage.setItem("connections", connections.value));
-
-const updateButton = document.querySelector("#update");
+// Updates
+const updateButton = $("#update");
 updateButton.addEventListener("click", async () => {
   updateButton.disabled = true;
   updateButton.textContent = "Checking…";
@@ -168,7 +211,7 @@ updateButton.addEventListener("click", async () => {
       updateButton.textContent = "You're up to date";
     } else {
       updateButton.textContent = `Installing ${update.version}…`;
-      await update.downloadAndInstall(); // Windows closes the app to install
+      await update.downloadAndInstall();
     }
   } catch (error) {
     updateButton.textContent = "Update check failed";
@@ -176,7 +219,6 @@ updateButton.addEventListener("click", async () => {
   }
   updateButton.disabled = false;
 });
-
 
 // Links sent by the browser extension
 function receive(links) {
@@ -188,15 +230,17 @@ function receive(links) {
 window.__TAURI__.deepLink.getCurrent().then(receive);
 window.__TAURI__.deepLink.onOpenUrl(receive);
 
-const sort = document.querySelector("#sort");
-sort.checked = localStorage.getItem("sort") !== "false";
-sort.addEventListener("change", () => localStorage.setItem("sort", sort.checked));
-
-const limit = document.querySelector("#limit");
-const applyLimit = () => invoke("set_speed_limit", { bytesPerSecond: Number(limit.value) });
-limit.value = localStorage.getItem("limit") || "0";
-applyLimit();
-limit.addEventListener("change", () => {
-  localStorage.setItem("limit", limit.value);
-  applyLimit();
+// Bring back the saved list
+invoke("history").then((items) => {
+  for (const [url, state, saved] of items) {
+    const row = addRow(nextId++, url, saved.split("\\").pop());
+    if (state === "done") {
+      showDone(row, saved);
+    } else {
+      active.add(url);
+      row.li.dataset.state = state;
+      row.status.textContent = state === "paused" ? "Paused" : "Failed";
+      row.pause.textContent = state === "paused" ? "Resume" : "Retry";
+    }
+  }
 });

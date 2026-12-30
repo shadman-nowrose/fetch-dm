@@ -39,16 +39,20 @@ fn sort_file(path: String) -> String {
 }
 
 #[tauri::command]
-async fn download_file(app: tauri::AppHandle, jobs: State<'_, Jobs>, db: State<'_, Db>, id: u32, url: String, folder: Option<String>, connections: u64, sort:bool) -> Result<String, String> {
+async fn download_file(app: tauri::AppHandle, jobs: State<'_, Jobs>, db: State<'_, Db>, id: u32, url: String, folder: Option<String>, connections: u64, sort:bool, name: Option<String>, picked: Option<String>) -> Result<String, String> {
     // A paused download stays in its original folder
     let old: String = db.0.lock().unwrap()
         .query_row("SELECT part FROM downloads WHERE url = ?1", [&url], |r| r.get(0))
         .unwrap_or_default();
     let old = std::path::PathBuf::from(old);
-    let dir = match (old.exists(), old.parent(), folder) {
-        (true, Some(parent), _) => parent.to_path_buf(),
-        (_, _, Some(chosen)) => chosen.into(),
-        _ => app.path().download_dir().map_err(|e| e.to_string())?,
+    let home = match folder {
+        Some(f) => std::path::PathBuf::from(f),
+        None => app.path().download_dir().map_err(|e| e.to_string())?,
+    };
+    // A paused download keeps its folder and name
+    let (dir, name) = match (old.exists(), old.parent(), old.file_stem()) {
+        (true, Some(p), Some(s)) => (p.to_path_buf(), Some(s.to_string_lossy().into_owned())),
+        _ => (picked.map(std::path::PathBuf::from).unwrap_or_else(|| home.clone()), name),
     };
     // Saved as "paused", so closing the app mid-download restores it that way
     db.run("INSERT INTO downloads (url) VALUES (?1) ON CONFLICT(url) DO UPDATE SET state = 'paused'", [&url]);
@@ -73,13 +77,13 @@ async fn download_file(app: tauri::AppHandle, jobs: State<'_, Jobs>, db: State<'
     });
 
     let result = tokio::select! {
-        r = fetch_dm::download_with_progress(&url, &dir, connections.clamp(1, 16), progress.clone()) => r.map_err(|e| format!("{e:#}")),
+        r = fetch_dm::download_with_progress(&url, &dir, connections.clamp(1, 16), name.as_deref(), progress.clone()) => r.map_err(|e| format!("{e:#}")),
         _ = stop.notified() => Err("stopped".to_string()),
     };
     done.store(true, Relaxed);
     jobs.0.lock().unwrap().remove(&id);
 
-    let result = result.map(|path| if sort { sort_file(path) } else { path });
+    let result = result.map(|path| if sort && dir == home { sort_file(path) } else { path });
     let (state, saved) = match &result {
         Ok(path) => ("done", path.clone()),
         Err(e) if e == "stopped" => ("paused", String::new()),
@@ -132,6 +136,10 @@ fn set_speed_limit(bytes_per_second: u64) {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[tauri::command]
+fn file_size(path: String) -> u64 {
+    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+}
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -159,7 +167,7 @@ pub fn run() {
             app.manage(Db(Mutex::new(conn)));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![download_file, stop_download, discard_download, history, set_speed_limit])
+        .invoke_handler(tauri::generate_handler![download_file, stop_download, discard_download, history, set_speed_limit, file_size])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

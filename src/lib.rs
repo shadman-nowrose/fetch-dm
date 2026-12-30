@@ -16,10 +16,10 @@ use engine::{download_piece, split_ranges};
 
 /// Downloads `url` into `dir` and returns where the file was saved
 pub async fn download(url: &str, dir: &Path) -> Result<String> {
-    download_with_progress(url, dir, 8, Arc::default()).await
+    download_with_progress(url, dir, 8, None, Arc::default()).await
 }
 
-pub async fn download_with_progress(url: &str, dir: &Path, parts: u64, progress: Arc<Progress>) -> Result<String> {
+pub async fn download_with_progress(url: &str, dir: &Path, parts: u64, custom: Option<&str>, progress: Arc<Progress>) -> Result<String> {
     let url = url.to_string();
     let mut response = reqwest::get(&url).await?.error_for_status()?;
 
@@ -48,6 +48,11 @@ pub async fn download_with_progress(url: &str, dir: &Path, parts: u64, progress:
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || "._-%".contains(c) { c } else { '_' })
         .collect();
+    
+    let name = match custom.map(clean_name) {
+        Some(c) if !c.is_empty() => c,
+        _ => name,
+    };
 
     let target = dir.join(&name);
     if target.exists() {
@@ -130,4 +135,14 @@ async fn remove_notes(part: &str, size: u64) {
             let _ = tokio::fs::remove_file(format!("{part}.{start}")).await;
         }
     }
+}
+
+
+// Removes characters Windows rejects, so a name can't point to another folder
+fn clean_name(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c })
+        .collect::<String>()
+        .trim_matches(|c| c == '.' || c == ' ')
+        .to_string()
 }
