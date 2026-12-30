@@ -1,9 +1,8 @@
 use anyhow::{bail, Result};
 use std::io::SeekFrom;
-use std::sync::{atomic::{AtomicU64, Ordering::Relaxed}, Arc};
-use tokio::io::{AsyncSeekExt, AsyncWriteExt};
-use std::sync::Mutex;
+use std::sync::{atomic::{AtomicU64, Ordering::Relaxed}, Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
 static LIMIT: AtomicU64 = AtomicU64::new(0); // bytes per second, 0 = unlimited
 static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
@@ -49,14 +48,42 @@ pub async fn download_piece(url: String, path: String, start: u64, end: u64, don
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
     let length = end - start + 1;
-    done.fetch_add(received.min(length), Relaxed); // count resumed bytes
-    if received >= length {
-        return Ok(());
-    }
-    let from = start + received;
+    done.fetch_add(received.min(length), Relaxed); // count resumed bytes once
 
-    let mut response = reqwest::Client::new()
-        .get(&url)
+    let mut failures = 0;
+    while received < length {
+        let before = received;
+        if let Err(error) = fetch_range(&url, &path, &note, start, end, &mut received, &done).await {
+            // Progress since the last try resets the count
+            failures = if received > before { 1 } else { failures + 1 };
+            if failures > 5 {
+                return Err(error);
+            }
+            eprintln!("Retry {failures} for piece at {start}: {error:#}");
+            tokio::time::sleep(Duration::from_secs(failures * 2)).await;
+        }
+    }
+    Ok(())
+}
+
+// One attempt at downloading what is left of a piece
+async fn fetch_range(
+    url: &str,
+    path: &str,
+    note: &str,
+    start: u64,
+    end: u64,
+    received: &mut u64,
+    done: &AtomicU64,
+) -> Result<()> {
+    let from = start + *received;
+    // Give up on a connection that goes silent, so it can be retried
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
+        .build()?;
+    let mut response = client
+        .get(url)
         .header("Range", format!("bytes={from}-{end}"))
         .send()
         .await?
@@ -65,19 +92,19 @@ pub async fn download_piece(url: String, path: String, start: u64, end: u64, don
         bail!("Server ignored the range request");
     }
 
-    let mut file = tokio::fs::OpenOptions::new().write(true).open(&path).await?;
+    let mut file = tokio::fs::OpenOptions::new().write(true).open(path).await?;
     file.seek(SeekFrom::Start(from)).await?;
     while let Some(chunk) = response.chunk().await? {
         file.write_all(&chunk).await?;
         file.flush().await?;
-        received += chunk.len() as u64;
+        *received += chunk.len() as u64;
         done.fetch_add(chunk.len() as u64, Relaxed);
-        tokio::fs::write(&note, received.to_string()).await?;
+        tokio::fs::write(note, received.to_string()).await?;
         throttle(chunk.len()).await;
     }
 
-    if received != length {
-        bail!("Piece is incomplete");
+    if *received != end - start + 1 {
+        bail!("Connection ended early");
     }
     Ok(())
 }
