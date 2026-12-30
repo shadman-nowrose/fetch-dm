@@ -16,8 +16,30 @@ impl Db {
     }
 }
 
+fn sort_file(path: String) -> String {
+    let from = std::path::Path::new(&path);
+    let ext = from.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let folder = match ext.as_str() {
+        "mp4" | "mkv" | "mov" | "avi" | "webm" => "Videos",
+        "mp3" | "wav" | "flac" | "m4a" => "Music",
+        "pdf" | "docx" | "xlsx" | "pptx" | "txt" => "Documents",
+        "exe" | "msi" => "Programs",
+        "zip" | "rar" | "7z" | "gz" | "iso" => "Archives",
+        "jpg" | "jpeg" | "png" | "gif" | "webp" => "Images",
+        _ => return path,
+    };
+    let (Some(parent), Some(name)) = (from.parent(), from.file_name()) else { return path };
+    let to = parent.join(folder).join(name);
+    // Never overwrite; if anything fails, leave the file where it is
+    if !to.exists() && std::fs::create_dir_all(parent.join(folder)).is_ok() && std::fs::rename(from, &to).is_ok() {
+        to.display().to_string()
+    } else {
+        path
+    }
+}
+
 #[tauri::command]
-async fn download_file(app: tauri::AppHandle, jobs: State<'_, Jobs>, db: State<'_, Db>, id: u32, url: String, folder: Option<String>, connections: u64) -> Result<String, String> {
+async fn download_file(app: tauri::AppHandle, jobs: State<'_, Jobs>, db: State<'_, Db>, id: u32, url: String, folder: Option<String>, connections: u64, sort:bool) -> Result<String, String> {
     // A paused download stays in its original folder
     let old: String = db.0.lock().unwrap()
         .query_row("SELECT part FROM downloads WHERE url = ?1", [&url], |r| r.get(0))
@@ -76,6 +98,7 @@ fn stop_download(jobs: State<'_, Jobs>, id: u32) {
         stop.notify_one();
     }
 }
+
 
 #[tauri::command]
 async fn discard_download(db: State<'_, Db>, url: String) -> Result<(), String> {

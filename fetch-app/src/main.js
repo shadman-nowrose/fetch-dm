@@ -58,6 +58,7 @@ async function start(row) {
       url: row.url,
       folder: localStorage.getItem("folder"),
       connections: Number(localStorage.getItem("connections") || 8),
+      sort: localStorage.getItem("sort") !== "false",
     });
     row.li.dataset.state = "done";
     row.bar.value = 100;
@@ -186,3 +187,7 @@ function receive(links) {
 }
 window.__TAURI__.deepLink.getCurrent().then(receive);
 window.__TAURI__.deepLink.onOpenUrl(receive);
+
+const sort = document.querySelector("#sort");
+sort.checked = localStorage.getItem("sort") !== "false";
+sort.addEventListener("change", () => localStorage.setItem("sort", sort.checked));
