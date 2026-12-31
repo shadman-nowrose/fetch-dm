@@ -1,11 +1,11 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
 use std::path::Path;
 use std::sync::{atomic::{AtomicU64, Ordering::Relaxed}, Arc, Mutex};
 use tokio::io::AsyncWriteExt;
 
 mod engine;
 pub use engine::set_speed_limit;
-use engine::{download_piece, split_ranges};
+use engine::{client, download_piece, split_ranges};
 
 // Only one download at a time may pick a file name
 static CLAIM: Mutex<()> = Mutex::new(());
@@ -23,9 +23,10 @@ pub async fn download(url: &str, dir: &Path) -> Result<String> {
 
 pub async fn download_with_progress(url: &str, dir: &Path, parts: u64, custom: Option<&str>, progress: Arc<Progress>) -> Result<String> {
     let url = url.to_string();
-    let mut response = reqwest::get(&url).await?.error_for_status()?;
+    let mut response = client()?.get(&url).send().await?;
+    check(&response)?;
 
-    let probe = reqwest::Client::new()
+    let probe = client()?
         .get(&url)
         .header("Range", "bytes=0-0")
         .send()
@@ -111,8 +112,28 @@ pub async fn download_with_progress(url: &str, dir: &Path, parts: u64, custom: O
     Ok(target.display().to_string())
 }
 
-// Windows' "Mark of the Web": zone 3 means the file came from the internet.
-// It needs NTFS, so a failure on other drives is ignored.
+// Turns server answers into messages people understand
+fn check(response: &reqwest::Response) -> Result<()> {
+    match response.status().as_u16() {
+        401 | 403 => bail!("The site refused this link. It may have expired or need you to log in."),
+        404 | 410 => bail!("File not found. The link may be old or mistyped."),
+        429 => bail!("The site says there were too many requests. Try again later."),
+        code if code >= 400 => bail!("The server returned an error ({code})."),
+        _ => {}
+    }
+    let header = |name: &str| response.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let path = response.url().path().to_lowercase();
+    if header("content-type").starts_with("text/html")
+        && !header("content-disposition").starts_with("attachment")
+        && !path.ends_with(".html")
+        && !path.ends_with(".htm")
+    {
+        bail!("This link opens a web page, not a file. Copy the direct download link.");
+    }
+    Ok(())
+}
+
+// Windows' "Mark of the Web": zone 3 means the file came from the internet
 fn mark_from_internet(file: &Path) {
     if cfg!(windows) {
         let stream = format!("{}:Zone.Identifier", file.display());

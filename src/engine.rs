@@ -78,10 +78,7 @@ async fn fetch_range(
 ) -> Result<()> {
     let from = start + *received;
     // Give up on a connection that goes silent, so it can be retried
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(30))
-        .build()?;
+    let client = client()?;
     let mut response = client
         .get(url)
         .header("Range", format!("bytes={from}-{end}"))
@@ -107,4 +104,14 @@ async fn fetch_range(
         bail!("Connection ended early");
     }
     Ok(())
+}
+
+
+// Every request goes through this, so servers see the same browser-like client
+pub fn client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Fetch")
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
+        .build()
 }

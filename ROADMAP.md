@@ -2,44 +2,49 @@
 
 A fast, quiet download manager for Windows, built in Rust.
 
-## Milestones
+## Done
 
-### 0.1 Single-file download
-- [x] `fetch <url>` streams a file to disk and shows progress
-- [x] Bad URLs and HTTP errors show clear messages
+### 0.1 to 0.3: Engine
+- [x] Single-file download with progress and clear HTTP errors
+- [x] Segmented downloading, with a fallback when ranges aren't supported
+- [x] Pause, resume and crash recovery
 
-### 0.2 Segmented downloading
-- [x] Split files using HTTP Range requests
-- [x] Fall back to one connection when ranges aren't supported
+### 0.4 to 0.6: App
+- [x] Tauri desktop window sharing the CLI engine
+- [x] History, download folder and connection settings
+- [x] Windows installer and signed in-app updates
 
-### 0.3 Pause, resume and recovery
-- [x] Pause and resume a download
-- [x] Recover after a crash with a matching checksum
-
-### 0.4 Desktop window
-- [x] Tauri app with a URL box, download list and progress
-- [x] CLI and app share the same engine
-
-### 0.5 Queue, history and settings
-- [x] Downloads survive restarts (SQLite)
-- [x] Choose the download folder and connection count
-
-### 0.6 Installer and updates
-- [x] Windows installer published on GitHub Releases
-- [x] Signed in-app updates (keep the private key out of the repo)
-
-### 0.7 Browser extension
+### 0.7 to 0.8: Integration
 - [x] Right-click "Download with Fetch"
-- [x] Optional automatic catching
+- [x] Automatic download catching
+- [x] Speed limiter and auto-sorting
 
-### 0.8 Speed limits and sorting
-- [ ] Speed limiter
-- [ ] Auto-sort files into folders
-
-### 0.9 Beta
+## 0.9 Beta
 - [ ] Testers try it and report bugs
-- [ ] Security review
+- [x] Security review
 
-### 1.0 Public release
+## Quick wins
+- [ ] Clear messages for refused links, expired links and web pages
+- [ ] Browser-like User-Agent
+- [ ] App version in Settings
+- [ ] Clear completed downloads
+- [ ] Search box
+- [ ] Open file button
+
+## 1.0 Public release
+- [ ] Fix tester bugs
 - [ ] User documentation and demo GIF
 - [ ] Benchmarks and architecture diagram
+
+## Later
+- [ ] Notification when a download finishes
+- [ ] System tray
+- [ ] Download queue
+- [ ] Paste several links at once
+- [ ] SHA256 checksum check
+- [ ] Time remaining and speed graph
+- [ ] Scheduled downloads
+- [ ] Browser cookies for logged-in downloads
+- [ ] Video box for unprotected streams
+- [ ] Extension in the Chrome and Edge stores
+- [ ] Code signing
