@@ -106,8 +106,18 @@ pub async fn download_with_progress(url: &str, dir: &Path, parts: u64, custom: O
     }
 
     tokio::fs::rename(&part, &target).await?;
+    mark_from_internet(&target);
     let _ = tokio::fs::remove_file(&tag).await;
     Ok(target.display().to_string())
+}
+
+// Windows' "Mark of the Web": zone 3 means the file came from the internet.
+// It needs NTFS, so a failure on other drives is ignored.
+fn mark_from_internet(file: &Path) {
+    if cfg!(windows) {
+        let stream = format!("{}:Zone.Identifier", file.display());
+        let _ = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
 }
 
 // The user's name wins; otherwise the server's, otherwise the link's
