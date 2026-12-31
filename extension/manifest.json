@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Download with Fetch",
-  "version": "0.7.0",
-  "permissions": ["contextMenus"],
-  "background": { "service_worker": "background.js" }
+  "version": "0.9.1",
+  "permissions": ["contextMenus", "downloads", "storage"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Turn Fetch catching on or off" }
 }

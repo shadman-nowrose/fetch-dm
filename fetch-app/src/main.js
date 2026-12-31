@@ -109,7 +109,7 @@ let picked = null;
 
 button.addEventListener("click", () => {
   const url = input.value.trim();
-  if (!url || active.has(url)) return;
+  if (!url || active.has(url) || add.open) return;
   pendingUrl = url;
   picked = null;
   let name = url.split(/[?#]/)[0].split("/").pop() || "download.bin";
@@ -220,11 +220,19 @@ updateButton.addEventListener("click", async () => {
   updateButton.disabled = false;
 });
 
-// Links sent by the browser extension
-function receive(links) {
+// Links sent by the browser extension open the pop-up; you still confirm
+async function receive(links) {
   for (const link of links || []) {
-    const url = new URL(link).searchParams.get("url");
-    if (url && /^https?:\/\//i.test(url)) input.value = url;
+    const params = new URL(link).searchParams;
+    const url = params.get("url");
+    if (!url || !/^https?:\/\//i.test(url) || add.open) continue;
+    input.value = url;
+    const appWindow = window.__TAURI__.window.getCurrentWindow();
+    await appWindow.unminimize();
+    await appWindow.setFocus();
+    button.click();
+    const name = params.get("name");
+    if (name && add.open) $("#name").value = name;
   }
 }
 window.__TAURI__.deepLink.getCurrent().then(receive);
