@@ -108,7 +108,7 @@ fn stop_download(jobs: State<'_, Jobs>, id: u32) {
 #[tauri::command]
 async fn discard_download(db: State<'_, Db>, url: String) -> Result<(), String> {
     let part: String = db.0.lock().unwrap()
-        .query_row("SELECT part FROM downloads WHERE url = ?1", [&url], |r| r.get(0))
+        .query_row("SELECT part FROM downloads WHERE url = ?1 AND state != 'done'", [&url], |r| r.get(0))
         .unwrap_or_default();
     if !part.is_empty() {
         fetch_dm::discard(&part).await;

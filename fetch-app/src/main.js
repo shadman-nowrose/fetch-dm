@@ -5,11 +5,16 @@ const $ = (selector) => document.querySelector(selector);
 const input = $("#url");
 const button = $("#go");
 const list = $("#list");
+const search = $("#search");
 const rows = new Map();
 const active = new Set();
 let nextId = 0;
 
 const mb = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`;
+
+function matchSearch(row) {
+  row.li.hidden = !row.li.querySelector("strong").textContent.toLowerCase().includes(search.value.toLowerCase());
+}
 
 function addRow(id, url, title) {
   const li = document.createElement("li");
@@ -30,6 +35,7 @@ function addRow(id, url, title) {
   list.prepend(li);
   const row = { id, url, li, bar, status, pause, actions, cancelled: false };
   rows.set(id, row);
+  matchSearch(row);
 
   pause.addEventListener("click", () => {
     if (li.dataset.state === "active") invoke("stop_download", { id });
@@ -53,10 +59,19 @@ async function remove(row) {
 async function showDone(row, saved) {
   row.li.dataset.state = "done";
   row.bar.value = 100;
-  const open = document.createElement("button");
-  open.textContent = "Open folder";
-  open.addEventListener("click", () => window.__TAURI__.opener.revealItemInDir(saved));
-  row.actions.replaceChildren(open);
+  const openFile = document.createElement("button");
+  openFile.textContent = "Open file";
+  openFile.addEventListener("click", async () => {
+    try {
+      await window.__TAURI__.opener.openPath(saved);
+    } catch (error) {
+      row.status.textContent = `Couldn't open the file: ${error}`;
+    }
+  });
+  const openFolder = document.createElement("button");
+  openFolder.textContent = "Open folder";
+  openFolder.addEventListener("click", () => window.__TAURI__.opener.revealItemInDir(saved));
+  row.actions.replaceChildren(openFile, openFolder);
   const size = await invoke("file_size", { path: saved });
   row.status.textContent = size ? `${mb(size)} · ${saved}` : `File moved or deleted · ${saved}`;
 }
@@ -100,6 +115,19 @@ listen("progress", ({ payload: [id, done, total] }) => {
   }
   row.bar.value = (done / total) * 100;
   row.status.textContent = `${mb(done)} of ${mb(total)} · ${mb(row.speed)}/s`;
+});
+
+// Search and clear
+search.addEventListener("input", () => rows.forEach(matchSearch));
+
+$("#clear").addEventListener("click", async () => {
+  for (const row of [...rows.values()]) {
+    if (row.li.dataset.state !== "done") continue;
+    // If the same link is downloading again, keep its saved record
+    if (!active.has(row.url)) await invoke("discard_download", { url: row.url });
+    row.li.remove();
+    rows.delete(row.id);
+  }
 });
 
 // New download pop-up
@@ -171,6 +199,7 @@ theme.addEventListener("change", () => {
   applyTheme(theme.value);
 });
 $("#open-settings").addEventListener("click", () => $("#settings").showModal());
+window.__TAURI__.app.getVersion().then((v) => ($("#version").textContent = `Version ${v}`));
 
 folder.textContent = localStorage.getItem("folder") || "Downloads";
 folder.addEventListener("click", async () => {

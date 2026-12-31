@@ -22,6 +22,10 @@
         <input id="url" placeholder="Paste a download link" />
         <button id="go">Download</button>
       </div>
+      <div class="top">
+        <input id="search" type="search" placeholder="Search downloads" />
+        <button id="clear" class="item">Clear completed</button>
+      </div>
       <ul id="list" data-filter="all"></ul>
     </main>
     <dialog id="settings">
@@ -52,10 +56,11 @@
           </select>
         </label>
         <button type="button" id="update" class="item">Check for updates</button>
+        <small id="version"></small>
         <button class="item">Close</button>
       </form>
     </dialog>
-        <dialog id="add">
+    <dialog id="add">
       <form method="dialog">
         <h2>New download</h2>
         <label>Name <input id="name" /></label>
